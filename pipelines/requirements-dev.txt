@@ -1,0 +1,5 @@
+# The versions of Google's serverless Spark runtime 3.0: Spark 4.0 with Python 3.12.
+pyspark==4.0.5
+pytest==9.2.0
+ruff==0.17.8
+sqlglot==30.41.0

@@ -1,0 +1,13 @@
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["weighbridge_pipelines", "spark_batches", "lake_maintenance", "conftest"]
+
+[tool.pytest.ini_options]
+filterwarnings = ["ignore::DeprecationWarning"]

@@ -2,6 +2,7 @@ package io.github.yasaswinivardhireddy.weighbridge.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.yasaswinivardhireddy.weighbridge.advisor.LayoutAdvisor;
 import io.github.yasaswinivardhireddy.weighbridge.advisor.LayoutAdvisor.PastScan;
 import io.github.yasaswinivardhireddy.weighbridge.catalog.TableInfo;
@@ -50,7 +51,7 @@ class WorkloadTest {
     }
 
     @Test
-    void theAdvisedLayoutBeatsAnUnpartitionedTable() {
+    void theAdvisedLayoutBeatsAnUnpartitionedTable() throws Exception {
         TableInfo sales = RetailCatalog.sales();
         TableInfo flat = new TableInfo(sales.dataset(), sales.name(), sales.columns(), sales.rows(), null, List.of(),
                 new TreeMap<>(), null);
@@ -62,6 +63,8 @@ class WorkloadTest {
         }
 
         LayoutAdvisor.Advice advice = new LayoutAdvisor().advise(flat, scans);
+        // The Spark benchmark applies this layout to a real table and measures it.
+        new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(Path.of("target", "advice.json").toFile(), advice);
 
         assertThat(advice.advised().partitionBy()).isEqualTo("sale_date");
         assertThat(advice.advised().clusterBy()).startsWith("store_id");

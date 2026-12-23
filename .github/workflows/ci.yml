@@ -1,0 +1,189 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  EMULATOR_IMAGE: ghcr.io/goccy/bigquery-emulator:0.8.1
+  KAFKA_IMAGE: apache/kafka:4.3.2
+
+jobs:
+  gateway:
+    name: Gateway (Java)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      cassandra:
+        image: cassandra:5.0
+        env: {MAX_HEAP_SIZE: 1G, HEAP_NEWSIZE: 200M}
+        ports: ["9042:9042"]
+        options: >-
+          --health-cmd "cqlsh -e 'DESCRIBE CLUSTER'" --health-interval 5s --health-timeout 10s --health-retries 40
+      kafka:
+        image: apache/kafka:4.3.2
+        ports: ["9092:9092"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: 21, cache: maven}
+      - name: Start the BigQuery emulator
+        run: docker run -d --name bigquery -p 9050:9050 "$EMULATOR_IMAGE" --project=demo --dataset=retail
+      - name: Unit and integration tests
+        run: mvn -B -ntp verify
+        working-directory: gateway
+        env: {AUDIT_STORE: cassandra}
+      - name: Show what the rewrites save
+        run: cat gateway/target/workload.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gateway-reports
+          path: |
+            gateway/target/workload.md
+            gateway/target/advice.json
+
+  pipelines:
+    name: Pipelines (Spark)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: 21}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: pipelines/requirements-dev.txt}
+      - run: pip install -r pipelines/requirements-dev.txt
+      - run: ruff check .
+      - run: pytest -q --durations=5
+        working-directory: pipelines
+
+  crash-test:
+    name: Stream crash test (Spark, Kafka)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      kafka:
+        image: apache/kafka:4.3.2
+        ports: ["9092:9092"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: 21}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: pipelines/requirements-dev.txt}
+      - run: pip install -r pipelines/requirements-dev.txt
+      - run: python bench/stream_chaos.py --events 1000000 --kills 5
+      - run: (echo '```json'; cat results/stream.json; echo; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: {name: stream-results, path: results/stream.json}
+
+  layout-benchmark:
+    name: Layout benchmark (Spark, Iceberg)
+    needs: gateway
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: 21}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: pipelines/requirements-dev.txt}
+      - run: pip install -r pipelines/requirements-dev.txt
+      - uses: actions/download-artifact@v8
+        with: {name: gateway-reports, path: reports}
+      - run: python bench/layout.py --rows 50000000 --advice reports/advice.json
+      - run: (echo '```json'; cat results/layout.json; echo; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: {name: layout-results, path: results/layout.json}
+
+  airflow:
+    name: DAGs (Airflow)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: {AIRFLOW_VERSION: 3.1.8}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: 21}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: pipelines/requirements-dev.txt}
+      - name: Install Spark and Airflow side by side
+        run: |
+          python -m venv "$RUNNER_TEMP/spark" && "$RUNNER_TEMP/spark/bin/pip" install -q -r pipelines/requirements-dev.txt
+          pip install -q "apache-airflow==$AIRFLOW_VERSION" apache-airflow-providers-google pytest \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-$AIRFLOW_VERSION/constraints-3.12.txt"
+      - name: Start the BigQuery emulator
+        run: docker run -d --name bigquery -p 9050:9050 "$EMULATOR_IMAGE" --project=demo --dataset=retail
+      - name: Run the DAG tests
+        run: |
+          export AIRFLOW_HOME="$RUNNER_TEMP/airflow" AIRFLOW__CORE__DAGS_FOLDER="$PWD/dags" AIRFLOW__CORE__LOAD_EXAMPLES=false
+          airflow db migrate > /dev/null
+          SPARK_PYTHON="$RUNNER_TEMP/spark/bin/python" BIGQUERY_HOST=http://localhost:9050 \
+            PYSPARK_SUBMIT_ARGS="--packages org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.11.0 pyspark-shell" \
+            pytest -q dags/tests
+
+  terraform:
+    name: Infrastructure (Terraform)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run: {working-directory: infra/terraform}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with: {terraform_version: 1.17.1}
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - run: terraform test
+
+  kubernetes:
+    name: Deploy to Kubernetes (kind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t weighbridge-gateway:ci gateway
+      - uses: helm/kind-action@v1
+        with: {cluster_name: ci}
+      - name: Deploy
+        run: |
+          kind load docker-image weighbridge-gateway:ci --name ci
+          kubectl apply -k deploy/k8s/ci
+          kubectl -n dependencies rollout status deployment --timeout=5m
+          kubectl -n dependencies port-forward service/bigquery 9050:9050 > /dev/null &
+          sleep 3
+          python3 scripts/load_retail.py http://localhost:9050 demo 5
+          kubectl -n weighbridge rollout restart deployment/gateway
+          kubectl -n weighbridge rollout status deployment/gateway --timeout=5m
+      - name: Use it, load it, and restart it under load
+        run: |
+          kubectl -n weighbridge port-forward service/gateway 8080:80 > /dev/null &
+          sleep 3
+          python3 scripts/smoke.py http://localhost:8080 --load 30 --out results/gateway.json
+          (echo '```json'; cat results/gateway.json; echo; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      - name: Show logs
+        if: failure()
+        run: |
+          kubectl get pods -A
+          kubectl -n weighbridge logs deployment/gateway --tail=80 --all-containers || true
+          kubectl -n dependencies logs deployment/bigquery --tail=30 || true
+      - uses: actions/upload-artifact@v7
+        with: {name: gateway-load, path: results/gateway.json}
+
+  jenkins:
+    name: Jenkinsfile on a real Jenkins
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash deploy/jenkins/run.sh

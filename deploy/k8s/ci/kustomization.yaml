@@ -1,0 +1,23 @@
+# The gateway on a kind cluster, with everything it depends on next to it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base, dependencies.yaml]
+images:
+  - {name: gateway, newName: weighbridge-gateway, newTag: ci}
+configMapGenerator:
+  - name: gateway
+    namespace: weighbridge
+    literals:
+      - GCP_PROJECT=demo
+      - BIGQUERY_HOST=http://bigquery.dependencies:9050
+      - BIGQUERY_DRY_RUN=false
+      - DATABASE_URL=jdbc:postgresql://postgres.dependencies:5432/weighbridge
+      - KAFKA_BOOTSTRAP_SERVERS=kafka.dependencies:9092
+      - CASSANDRA_HOST=cassandra.dependencies
+secretGenerator:
+  - name: gateway
+    namespace: weighbridge
+    literals:
+      - DATABASE_USER=weighbridge
+      - DATABASE_PASSWORD=ci-only
+      - WEIGHBRIDGE_JWT_SECRET=ci-only-secret-that-is-long-enough-for-hs256

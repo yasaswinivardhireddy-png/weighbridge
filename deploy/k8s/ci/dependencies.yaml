@@ -1,0 +1,108 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dependencies
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres, namespace: dependencies}
+spec:
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - {name: POSTGRES_DB, value: weighbridge}
+            - {name: POSTGRES_USER, value: weighbridge}
+            - {name: POSTGRES_PASSWORD, value: ci-only}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, weighbridge]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: dependencies}
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kafka, namespace: dependencies}
+spec:
+  selector: {matchLabels: {app: kafka}}
+  template:
+    metadata: {labels: {app: kafka}}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: kafka
+          image: apache/kafka:4.3.2
+          env:
+            - {name: KAFKA_NODE_ID, value: "1"}
+            - {name: KAFKA_PROCESS_ROLES, value: "broker,controller"}
+            - {name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093"}
+            - {name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://kafka.dependencies:9092"}
+            - {name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER}
+            - {name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"}
+            - {name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093"}
+            - {name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_HEAP_OPTS, value: "-Xmx512m"}
+          readinessProbe:
+            tcpSocket: {port: 9092}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kafka, namespace: dependencies}
+spec:
+  selector: {app: kafka}
+  ports: [{port: 9092}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cassandra, namespace: dependencies}
+spec:
+  selector: {matchLabels: {app: cassandra}}
+  template:
+    metadata: {labels: {app: cassandra}}
+    spec:
+      containers:
+        - name: cassandra
+          image: cassandra:5.0
+          env:
+            - {name: MAX_HEAP_SIZE, value: 1G}
+            - {name: HEAP_NEWSIZE, value: 200M}
+          readinessProbe:
+            tcpSocket: {port: 9042}
+            initialDelaySeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata: {name: cassandra, namespace: dependencies}
+spec:
+  selector: {app: cassandra}
+  ports: [{port: 9042}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: bigquery, namespace: dependencies}
+spec:
+  selector: {matchLabels: {app: bigquery}}
+  template:
+    metadata: {labels: {app: bigquery}}
+    spec:
+      containers:
+        - name: bigquery
+          image: ghcr.io/goccy/bigquery-emulator:0.8.1
+          args: ["--project=demo", "--dataset=retail"]
+          readinessProbe:
+            tcpSocket: {port: 9050}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bigquery, namespace: dependencies}
+spec:
+  selector: {app: bigquery}
+  ports: [{port: 9050}]

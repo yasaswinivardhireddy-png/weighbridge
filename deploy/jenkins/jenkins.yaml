@@ -1,0 +1,18 @@
+jenkins:
+  numExecutors: 2
+  authorizationStrategy: unsecured  # Only for the throwaway instance that CI starts.
+jobs:
+  - script: |
+      pipelineJob('weighbridge') {
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('file:///repo') }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }
