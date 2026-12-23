@@ -12,12 +12,12 @@ a small retail lakehouse on Google Cloud that gives it something to guard.
 ```mermaid
 flowchart LR
   A[Analyst or dashboard] -->|SQL + token| G
-  subgraph gateway [Gateway: Java 21, Spring Boot]
+  subgraph gateway ["Gateway: Java 21, Spring Boot"]
     G[Parse and price<br/>Apache Calcite] --> P[Column grants] --> B[Team budget] --> R[Run]
   end
   B <--> PG[(PostgreSQL<br/>budgets, grants)]
   R -->|"cheaper SQL"| BQ[(BigQuery)]
-  R -->|audit, before the query runs| K[[Kafka]] --> C[(Cassandra<br/>query history)]
+  R -->|"audit, before the query runs"| K[[Kafka]] --> C[(Cassandra<br/>query history)]
   C -->|what people filter on| L[Layout advisor]
   T[Store tills] --> K2[[Kafka]] --> S[Spark on Dataproc] --> I[(Iceberg tables<br/>BigLake)]
   F[Airflow<br/>Cloud Composer] -.->|nightly| S
