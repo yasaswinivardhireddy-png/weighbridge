@@ -104,10 +104,13 @@ public class QueryService {
                 Math.max(MINIMUM_BYTES, roundUp(analysis.estimatedBytes())), analysis);
     }
 
-    /** Runs the query. A repeated {@code key} returns the first run instead of starting, and paying for, another. */
+    /**
+     * Runs the query. The same {@code key} with the same query returns the first run instead of starting, and paying
+     * for, another.
+     */
     public Run run(Caller caller, String key, String sql, boolean rewrite) {
         UUID id = key == null ? UUID.randomUUID() : UUID.nameUUIDFromBytes(
-                String.join("\n", caller.team(), caller.user(), key).getBytes(StandardCharsets.UTF_8));
+                String.join("\n", caller.team(), caller.user(), key, sql).getBytes(StandardCharsets.UTF_8));
         Optional<QueryRun> earlier = runs.find(id);
         if (earlier.isPresent()) {
             return resume(earlier.get());
@@ -132,7 +135,7 @@ public class QueryService {
             audit.record(event);
             bigquery.start(id, caller.team(), check.sql(), check.estimatedBytes());
         } catch (ApiException e) {
-            runs.finish(run, 0, "not recorded in the audit trail");
+            runs.cancel(run); // Nothing happened yet, so a retry with the same key may start from scratch.
             throw e;
         } catch (BigQueryException e) {
             if (e.isRetryable()) { // The job may exist. The sweeper or a retry with the same key finds out.
@@ -155,6 +158,10 @@ public class QueryService {
 
     /** Waits for the job, settles the budget, and returns the rows. */
     private Run resume(QueryRun run) {
+        if (run.status().equals("FAILED")) {
+            return new Run(run.id(), "FAILED", run.sql(), run.estimatedBytes(), run.billedBytes(), run.error(), List.of(),
+                    List.of(), false);
+        }
         try {
             Optional<BigQueryJobs.Finished> finished = bigquery.await(run.id(), properties.bigquery().maxWait());
             if (finished.isEmpty()) {

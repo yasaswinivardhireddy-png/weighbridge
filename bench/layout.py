@@ -2,7 +2,7 @@
 
     python bench/layout.py --rows 50000000 --advice gateway/target/advice.json
 
-The queries in bench/queries are BigQuery SQL. sqlglot translates them to Spark SQL.
+The queries in bench/queries are BigQuery SQL. sqlglot translates them to Spark SQL. Needs Linux, for /proc.
 """
 
 import argparse
@@ -19,8 +19,9 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "pipelines"))
 PACKAGES = "org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.11.0"
 FIRST_DAY, DAYS = dt.date(2025, 1, 1), 730
-# Scaled down with the data, so that a day has about five row groups. A day of 10 million rows would fill about nine 128 MB
-# blocks in BigQuery. With the default size, a day would be a single row group here and sorting could not help.
+# For the tables with a partition per day. Scaled down with the data, so that a day has about five row groups; a day of 10
+# million rows would fill about nine 128 MB blocks in BigQuery. With the default size, a day would be a single row group and
+# sorting could not help. The unordered table keeps the default, which suits it best.
 ROW_GROUP_BYTES = 1024 * 1024
 HOLIDAYS = {dt.date(2025, 7, 4): "Independence Day", dt.date(2025, 11, 27): "Thanksgiving",
             dt.date(2025, 11, 28): "Black Friday", dt.date(2025, 12, 25): "Christmas",
@@ -66,8 +67,7 @@ def create_sales(spark, rows: int, files: int) -> None:
         "1 + c % 5 AS quantity",
         "CAST((1 + c % 5) * (100 + c % 9900) / 100 AS DECIMAL(38, 9)) AS net_amount",
         "CASE WHEN c % 3 = 0 THEN concat('member', c % 500000, '@example.com') END AS loyalty_email"
-    ).writeTo("lake.retail.sales_unordered").using("iceberg").tableProperty("format-version", "2") \
-        .tableProperty("write.parquet.row-group-size-bytes", str(ROW_GROUP_BYTES)).createOrReplace()
+    ).writeTo("lake.retail.sales_unordered").using("iceberg").tableProperty("format-version", "2").createOrReplace()
 
 
 def copy(spark, name: str, partitioned: bool) -> None:
@@ -79,8 +79,12 @@ def copy(spark, name: str, partitioned: bool) -> None:
 
 
 def bytes_read(spark) -> int:
-    """Everything this JVM has read from files. Driver and executors share it in local mode."""
-    return sum(statistics.getBytesRead() for statistics in spark._jvm.org.apache.hadoop.fs.FileSystem.getAllStatistics())
+    """Everything the kernel has handed to Spark's process. In local mode, that is the driver and all executors.
+
+    Spark's and Hadoop's own counters look handier, but they miss the vectored reads that Parquet uses for most data.
+    """
+    process = spark._jvm.java.lang.ProcessHandle.current().pid()
+    return int(re.search(r"rchar: (\d+)", Path(f"/proc/{process}/io").read_text(encoding="ascii")).group(1))
 
 
 def run(spark, sql: str) -> tuple[int, float, list]:
@@ -105,10 +109,7 @@ def main() -> None:
     from weighbridge_pipelines.optimize_layout import apply_layout
     from weighbridge_pipelines.spark import session
 
-    spark = session("layout-benchmark", **{
-        "spark.sql.shuffle.partitions": "64", "spark.ui.enabled": "false",
-        # Vectored reads are not counted in the file statistics that bytes_read uses.
-        "spark.hadoop.parquet.hadoop.vectored.io.enabled": "false"})
+    spark = session("layout-benchmark", **{"spark.sql.shuffle.partitions": "64", "spark.ui.enabled": "false"})
     spark.sparkContext.setLogLevel("ERROR")
     spark.sql("CREATE NAMESPACE IF NOT EXISTS lake.retail")
     create_dimensions(spark)

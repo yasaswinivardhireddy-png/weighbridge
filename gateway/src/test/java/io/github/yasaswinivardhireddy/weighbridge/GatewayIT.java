@@ -112,7 +112,8 @@ class GatewayIT {
                         .setRequirePartitionFilter(true).build())
                 .setClustering(Clustering.newBuilder().setFields(List.of("store_id", "item_id")).build())
                 .build()).build().update();
-        assertThat(post("/v1/tables/refresh", "platform", null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(HttpMethod.POST, "/v1/tables/refresh", "platform", "admin", null).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
     }
 
     @BeforeEach
@@ -238,8 +239,11 @@ class GatewayIT {
         JsonNode first = body(call(HttpMethod.POST, "/v1/queries", team, null, sql(ONE_DAY, true), key));
         JsonNode second = body(call(HttpMethod.POST, "/v1/queries", team, null, sql(ONE_DAY, true), key));
 
+        JsonNode other = body(call(HttpMethod.POST, "/v1/queries", team, null, sql(ONE_DAY + " AND store_id = 1", true), key));
+
         assertThat(second).isEqualTo(first);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM query_runs WHERE team = ?", Long.class, team)).isEqualTo(1);
+        assertThat(other.get("id")).as("another query with the same key").isNotEqualTo(first.get("id"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM query_runs WHERE team = ?", Long.class, team)).isEqualTo(2);
         assertThat(body(call(HttpMethod.GET, "/v1/queries/" + first.get("id").asText(), team, null, null))).isEqualTo(first);
         assertThat(call(HttpMethod.GET, "/v1/queries/" + first.get("id").asText(), "another-team", null, null)
                 .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -264,6 +268,8 @@ class GatewayIT {
             assertThat(jdbc.queryForObject("SELECT reserved_bytes FROM daily_usage WHERE team = ?", Long.class, team))
                     .isZero();
         });
+        assertThat(body(call(HttpMethod.GET, "/v1/queries/" + id, team, null, null)).get("error").asText())
+                .isEqualTo("the query never reached BigQuery");
     }
 
     @Test

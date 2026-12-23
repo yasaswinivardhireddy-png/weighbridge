@@ -74,6 +74,14 @@ public class QueryRuns {
         return ended == 1;
     }
 
+    /** Forgets a run that never started and gives its reservation back. */
+    @Transactional
+    public void cancel(QueryRun run) {
+        if (jdbc.sql("DELETE FROM query_runs WHERE id = :id AND status = 'RUNNING'").param("id", run.id()).update() == 1) {
+            budgets.settle(run.team(), run.day(), run.estimatedBytes(), 0);
+        }
+    }
+
     public Optional<QueryRun> find(UUID id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM query_runs WHERE id = :id").param("id", id)
                 .query(QueryRun.class).optional();

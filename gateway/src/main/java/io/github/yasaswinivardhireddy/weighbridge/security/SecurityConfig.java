@@ -33,6 +33,7 @@ class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health/**", "/actuator/prometheus").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/v1/teams/*/budget").hasRole("admin")
+                        .requestMatchers(HttpMethod.POST, "/v1/tables/refresh").hasRole("admin")
                         .requestMatchers("/v1/grants/**").hasRole("steward")
                         .requestMatchers("/v1/audit/**").hasRole("auditor")
                         .anyRequest().authenticated())

@@ -57,7 +57,7 @@ def smoke(client: Client) -> None:
     admin, steward, auditor = token("platform", "admin"), token("governance", "steward"), token("security", "auditor")
     budget = {"dailyBytes": 1 << 50, "perQueryBytes": 1 << 45}
     assert client.call("PUT", f"/v1/teams/{TEAM}/budget", budget, admin)[0] == 200
-    status, tables = client.call("POST", "/v1/tables/refresh")
+    status, tables = client.call("POST", "/v1/tables/refresh", as_=admin)
     assert status == 200 and any(table["partitions"] == 730 for table in tables), tables
 
     status, run = client.call("POST", "/v1/queries", {"sql": QUERIES[0]})
