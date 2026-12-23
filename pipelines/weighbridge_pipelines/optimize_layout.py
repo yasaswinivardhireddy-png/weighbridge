@@ -9,6 +9,7 @@ Queries keep reading the old files until the new ones are committed.
 import argparse
 import datetime as dt
 import json
+from pathlib import Path
 
 from pyspark.sql import SparkSession
 
@@ -51,7 +52,7 @@ def apply_layout(spark: SparkSession, table: str, partition_by: str | None, gran
 
 def expire_snapshots(spark: SparkSession, table: str, keep: dt.timedelta) -> None:
     """Deletes files that only old versions of the table still use."""
-    before = dt.datetime.now(dt.timezone.utc) - keep
+    before = dt.datetime.now(dt.UTC) - keep
     spark.sql(f"CALL lake.system.expire_snapshots(table => '{table}', older_than => TIMESTAMP '{before:%Y-%m-%d %H:%M:%S}')")
 
 
@@ -61,7 +62,7 @@ def main() -> None:
     parser.add_argument("--advice", required=True, help="JSON from GET /v1/tables/{table}/layout, or a path to it")
     parser.add_argument("--keep-days", type=int, default=7)
     args = parser.parse_args()
-    text = args.advice if args.advice.lstrip().startswith("{") else open(args.advice, encoding="utf-8").read()
+    text = args.advice if args.advice.lstrip().startswith("{") else Path(args.advice).read_text(encoding="utf-8")
     advised = json.loads(text)["advised"]
     spark = session("optimize-layout")
     apply_layout(spark, args.table, advised["partitionBy"], advised["granularity"], advised["clusterBy"])

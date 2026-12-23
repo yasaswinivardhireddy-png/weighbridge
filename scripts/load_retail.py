@@ -21,7 +21,7 @@ def call(method: str, url: str, body: dict) -> dict:
         with urllib.request.urlopen(request, timeout=600) as response:
             return json.load(response)
     except urllib.error.HTTPError as e:
-        raise SystemExit(f"{e.code}: {e.read().decode()[:2000]}\n{str(body)[:300]}")
+        raise SystemExit(f"{e.code}: {e.read().decode()[:2000]}\n{str(body)[:300]}") from e
 
 
 script = (Path(__file__).parent.parent / "bench" / "retail.sql").read_text(encoding="utf-8")

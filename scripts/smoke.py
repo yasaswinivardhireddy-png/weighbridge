@@ -19,7 +19,8 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-QUERIES = [file.read_text(encoding="utf-8") for file in sorted((Path(__file__).parent.parent / "bench" / "queries").glob("*.sql"))]
+BENCH = Path(__file__).parent.parent / "bench"
+QUERIES = [file.read_text(encoding="utf-8") for file in sorted((BENCH / "queries").glob("*.sql"))]
 SECRET = os.environ.get("JWT_SECRET", "ci-only-secret-that-is-long-enough-for-hs256").encode()
 TEAM = f"smoke-{uuid.uuid4().hex[:8]}"
 

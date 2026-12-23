@@ -21,7 +21,7 @@ from airflow.models.dagbag import DagBag  # noqa: E402
 from airflow.providers.google.cloud.operators.bigquery import BigQueryCheckOperator, BigQueryInsertJobOperator  # noqa: E402
 from airflow.providers.google.cloud.operators.dataproc import DataprocCreateBatchOperator  # noqa: E402
 
-DAY = dt.datetime(2026, 11, 27, tzinfo=dt.timezone.utc)
+DAY = dt.datetime(2026, 11, 27, tzinfo=dt.UTC)
 EMULATOR = os.environ.get("BIGQUERY_HOST", "")
 
 
@@ -80,21 +80,24 @@ def test_the_nightly_run_end_to_end(dags, tmp_path, monkeypatch):
         spark(["-m", f"weighbridge_pipelines.{module}", *job["args"]])
         # On Google Cloud, BigQuery sees the lake through BigLake. The emulator cannot, so it gets a copy.
         rows = json.loads(spark(["tests/lake_rows.py", "lake.retail.sales"]).splitlines()[-1])
-        values = ", ".join("(%s, DATE '%s', TIMESTAMP '%s', %d, %d, '%s', %d, NUMERIC '%s', NULL)" % (
-            json.dumps(r["event_id"]), r["sale_date"], r["sale_ts"], r["store_id"], r["item_id"], r["channel"], r["quantity"],
-            r["net_amount"]) for r in rows)
+        values = ", ".join(
+            f"('{r['event_id']}', DATE '{r['sale_date']}', TIMESTAMP '{r['sale_ts']}', {r['store_id']}, {r['item_id']}, "
+            f"'{r['channel']}', {r['quantity']}, NUMERIC '{r['net_amount']}', NULL)" for r in rows)
         bigquery("DROP TABLE IF EXISTS lake_retail.sales")
         bigquery(f"CREATE TABLE lake_retail.sales AS SELECT * FROM UNNEST(ARRAY<STRUCT<{COLUMNS}>>[{values}])")
 
     def run_query(sql: str) -> list[list]:
         return bigquery(re.sub(r"`[^`]+\.retail\.sales`", "lake_retail.sales", sql))
 
+    def copy(self, context):
+        run_query(self.configuration["query"]["query"])
+
     def check(self, context):
         row = run_query(self.sql)[0]
         assert all(value == "true" for value in row), f"the check failed with {row}"
 
     monkeypatch.setattr(DataprocCreateBatchOperator, "execute", run_batch)
-    monkeypatch.setattr(BigQueryInsertJobOperator, "execute", lambda self, _: run_query(self.configuration["query"]["query"]) and None)
+    monkeypatch.setattr(BigQueryInsertJobOperator, "execute", copy)
     monkeypatch.setattr(BigQueryCheckOperator, "execute", check)
 
     create_dataset("lake_retail")

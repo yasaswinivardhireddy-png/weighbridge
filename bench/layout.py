@@ -19,6 +19,9 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "pipelines"))
 PACKAGES = "org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.11.0"
 FIRST_DAY, DAYS = dt.date(2025, 1, 1), 730
+# Scaled down with the data: a day gets about nine row groups here, as a day of 10 million rows fills about nine 128 MB
+# blocks in BigQuery. With the default size, a day would be a single row group and sorting could not help.
+ROW_GROUP_BYTES = 192 * 1024
 HOLIDAYS = {dt.date(2025, 7, 4): "Independence Day", dt.date(2025, 11, 27): "Thanksgiving",
             dt.date(2025, 11, 28): "Black Friday", dt.date(2025, 12, 25): "Christmas",
             dt.date(2026, 7, 4): "Independence Day", dt.date(2026, 11, 26): "Thanksgiving",
@@ -36,8 +39,8 @@ def create_dimensions(spark) -> None:
     for day in (FIRST_DAY + dt.timedelta(days=i) for i in range(DAYS)):
         year = day.year if day >= fiscal_year_start(day.year) else day.year - 1
         rows.append((day, year, (day - fiscal_year_start(year)).days // 7 + 1, HOLIDAYS.get(day), day in HOLIDAYS))
-    calendar = spark.createDataFrame(rows, "date DATE, fiscal_year BIGINT, fiscal_week BIGINT, holiday STRING, is_holiday BOOLEAN")
-    calendar.writeTo("lake.retail.calendar").using("iceberg").createOrReplace()
+    columns = "date DATE, fiscal_year BIGINT, fiscal_week BIGINT, holiday STRING, is_holiday BOOLEAN"
+    spark.createDataFrame(rows, columns).writeTo("lake.retail.calendar").using("iceberg").createOrReplace()
     spark.range(1, 5001).selectExpr(
         "id AS store_id", "concat('Store ', id) AS store_name",
         "element_at(array('TX', 'FL', 'CA', 'NY', 'OH', 'GA'), 1 + CAST(id % 6 AS INT)) AS state",
@@ -64,14 +67,14 @@ def create_sales(spark, rows: int, files: int) -> None:
         "CAST((1 + c % 5) * (100 + c % 9900) / 100 AS DECIMAL(38, 9)) AS net_amount",
         "CASE WHEN c % 3 = 0 THEN concat('member', c % 500000, '@example.com') END AS loyalty_email"
     ).writeTo("lake.retail.sales_unordered").using("iceberg").tableProperty("format-version", "2") \
-        .tableProperty("write.parquet.row-group-size-bytes", str(1024 * 1024)).createOrReplace()
+        .tableProperty("write.parquet.row-group-size-bytes", str(ROW_GROUP_BYTES)).createOrReplace()
 
 
 def copy(spark, name: str, partitioned: bool) -> None:
     partition = "PARTITIONED BY (sale_date)" if partitioned else ""
     spark.sql(f"""
         CREATE OR REPLACE TABLE lake.retail.sales_{name} USING iceberg {partition}
-        TBLPROPERTIES ('format-version' = '2', 'write.parquet.row-group-size-bytes' = '1048576')
+        TBLPROPERTIES ('format-version' = '2', 'write.parquet.row-group-size-bytes' = '{ROW_GROUP_BYTES}')
         AS SELECT * FROM lake.retail.sales_unordered""")
 
 
@@ -102,7 +105,10 @@ def main() -> None:
     from weighbridge_pipelines.optimize_layout import apply_layout
     from weighbridge_pipelines.spark import session
 
-    spark = session("layout-benchmark", **{"spark.sql.shuffle.partitions": "64", "spark.ui.enabled": "false"})
+    spark = session("layout-benchmark", **{
+        "spark.sql.shuffle.partitions": "64", "spark.ui.enabled": "false",
+        # Vectored reads are not counted in the file statistics that bytes_read uses.
+        "spark.hadoop.parquet.hadoop.vectored.io.enabled": "false"})
     spark.sparkContext.setLogLevel("ERROR")
     spark.sql("CREATE NAMESPACE IF NOT EXISTS lake.retail")
     create_dimensions(spark)
@@ -127,7 +133,8 @@ def main() -> None:
             raise SystemExit(f"{name} gives different answers on different layouts")
         print(name, report["queries"][name], flush=True)
     for layout in layouts:
-        table = spark.sql(f"SELECT SUM(file_size_in_bytes) AS size, COUNT(*) AS files FROM lake.retail.sales_{layout}.files").first()
+        table = spark.sql(f"""
+            SELECT SUM(file_size_in_bytes) AS size, COUNT(*) AS files FROM lake.retail.sales_{layout}.files""").first()
         report["total"][layout] = {
             "gb_read": round(sum(q[layout]["mb"] for q in report["queries"].values()) / 1000, 2),
             "seconds": round(sum(q[layout]["seconds"] for q in report["queries"].values()), 1),

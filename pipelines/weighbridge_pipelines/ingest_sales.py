@@ -11,8 +11,7 @@ import os
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
-from pyspark.sql.types import (DecimalType, IntegerType, LongType, StringType, StructField, StructType,
-                               TimestampType)
+from pyspark.sql.types import DecimalType, IntegerType, LongType, StringType, StructField, StructType, TimestampType
 
 from weighbridge_pipelines.spark import session
 

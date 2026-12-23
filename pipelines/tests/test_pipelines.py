@@ -29,7 +29,8 @@ class TestIngest:
         assert ids == ["e1", "e2", "e3"]
 
     def test_quarantines_bad_events_with_the_reason(self, lake):
-        bad = ["not json", event(1, store_id=None), event(2, net_amount="a lot"), event(3, sale_ts="yesterday"), event(4, quantity=0)]
+        bad = ["not json", event(1, store_id=None), event(2, net_amount="a lot"), event(3, sale_ts="yesterday"),
+               event(4, quantity=0)]
         ingest(lake, [event(0), *bad])
         ingest(lake, [event(0), *bad])
 

@@ -44,9 +44,10 @@ def produce(spark, topic: str, events: int, duplicates: int, broken: int) -> Non
 
 
 def ingest(topic: str, checkpoint: str, *extra: str) -> subprocess.Popen:
-    command = [sys.executable, "-m", "weighbridge_pipelines.ingest_sales", "--topic", topic, "--checkpoint", checkpoint, *extra]
-    log = open(Path(checkpoint).parent / "ingest.log", "a", encoding="utf-8")
-    return subprocess.Popen(command, cwd=ROOT / "pipelines", stdout=log, stderr=log, start_new_session=True)
+    command = [sys.executable, "-m", "weighbridge_pipelines.ingest_sales", "--topic", topic, "--checkpoint", checkpoint,
+               *extra]
+    with open(Path(checkpoint).parent / "ingest.log", "a", encoding="utf-8") as log:
+        return subprocess.Popen(command, cwd=ROOT / "pipelines", stdout=log, stderr=log, start_new_session=True)
 
 
 def commits(checkpoint: str) -> int:
