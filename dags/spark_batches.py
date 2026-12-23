@@ -1,5 +1,6 @@
 """How the DAGs start a Spark job from pipelines/ as a serverless Dataproc batch."""
 
+import hashlib
 import os
 
 PROJECT = os.environ.get("GCP_PROJECT", "demo")
@@ -9,6 +10,16 @@ LAKE_BUCKET = os.environ.get("LAKE_BUCKET", "demo-lake")
 
 # Spark 4.0, Java 21 and Python 3.12: the versions that CI tests with.
 RUNTIME = "3.0"
+
+
+def short_hash(text: str) -> str:
+    """Eight characters that tell two DAG runs apart. Batch ids may not contain the characters of a run id."""
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def batch_id(job: str) -> str:
+    """A template for a batch id that is new for every attempt, so Dataproc never hands back an old result."""
+    return job + "-{{ ds_nodash }}-{{ run_id | short_hash }}-{{ ti.try_number }}"
 
 
 def spark_batch(module: str, *args: str) -> dict:

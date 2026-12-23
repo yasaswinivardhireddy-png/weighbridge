@@ -10,7 +10,7 @@ from airflow.providers.google.cloud.operators.bigquery import BigQueryCheckOpera
 from airflow.providers.google.cloud.operators.dataproc import DataprocCreateBatchOperator
 from airflow.sdk import DAG
 
-from spark_batches import LAKE_BUCKET, PROJECT, REGION, spark_batch
+from spark_batches import LAKE_BUCKET, PROJECT, REGION, batch_id, short_hash, spark_batch
 
 with DAG(
     dag_id="retail_sales_daily",
@@ -20,6 +20,7 @@ with DAG(
     catchup=False,
     max_active_runs=1,
     user_defined_macros={"lake": f"{PROJECT}.{LAKE_BUCKET}"},
+    user_defined_filters={"short_hash": short_hash},
     default_args={
         "owner": "data-platform",
         "retries": 3,
@@ -32,7 +33,7 @@ with DAG(
         task_id="publish_in_lake",
         project_id=PROJECT,
         region=REGION,
-        batch_id="publish-sales-{{ ds_nodash }}-{{ ti.try_number }}-{{ ti.dag_run.id }}",
+        batch_id=batch_id("publish-sales"),
         batch=spark_batch("publish_sales", "--date", "{{ ds }}"),
         execution_timeout=timedelta(hours=2),
     )

@@ -129,7 +129,7 @@ jobs:
           airflow db migrate > /dev/null
           SPARK_PYTHON="$RUNNER_TEMP/spark/bin/python" BIGQUERY_HOST=http://localhost:9050 \
             PYSPARK_SUBMIT_ARGS="--packages org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.11.0 pyspark-shell" \
-            pytest -q dags/tests
+            timeout 900 pytest -v dags/tests
 
   terraform:
     name: Infrastructure (Terraform)

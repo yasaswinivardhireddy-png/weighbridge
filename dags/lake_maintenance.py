@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from airflow.providers.google.cloud.operators.dataproc import DataprocCreateBatchOperator
 from airflow.sdk import DAG, task
 
-from spark_batches import PROJECT, REGION, spark_batch
+from spark_batches import PROJECT, REGION, batch_id, short_hash, spark_batch
 
 TABLE = "retail.sales"
 WORTHWHILE = 0.2
@@ -24,6 +24,7 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,
+    user_defined_filters={"short_hash": short_hash},
     default_args={"owner": "data-platform", "retries": 2, "retry_delay": timedelta(minutes=10)},
     tags=["maintenance"],
 ) as dag:
@@ -49,7 +50,7 @@ with DAG(
         task_id="rewrite_table",
         project_id=PROJECT,
         region=REGION,
-        batch_id="optimize-layout-{{ ds_nodash }}-{{ ti.try_number }}-{{ ti.dag_run.id }}",
+        batch_id=batch_id("optimize-layout"),
         batch=spark_batch("optimize_layout", "--table", TABLE,
                           "--advice", "{{ ti.xcom_pull(task_ids='fetch_advice') | tojson }}"),
         execution_timeout=timedelta(hours=6),

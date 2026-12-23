@@ -75,6 +75,7 @@ def test_the_nightly_run_end_to_end(dags, tmp_path, monkeypatch):
         return done.stdout
 
     def run_batch(self, context):
+        assert re.fullmatch(r"[a-z0-9][a-z0-9-]{2,61}[a-z0-9]", self.batch_id), "Dataproc would refuse this id"
         job = self.batch["pyspark_batch"]
         module = Path(job["main_python_file_uri"]).stem
         spark(["-m", f"weighbridge_pipelines.{module}", *job["args"]])
@@ -107,8 +108,11 @@ def test_the_nightly_run_end_to_end(dags, tmp_path, monkeypatch):
              "('stale', DATE '2026-11-27', NUMERIC '1'), ('other-day', DATE '2026-11-26', NUMERIC '1')")
     spark(["tests/seed_raw.py", "40"])
 
+    dag = dags["retail_sales_daily"]
+    for task in dag.tasks:
+        task.retries = 0  # A failure should fail the test now, not after the retries.
     for lines in (40, 40):  # The second run proves that a rerun changes nothing.
-        run = dags["retail_sales_daily"].test(logical_date=DAY)
+        run = dag.test(logical_date=DAY)
         assert run.state == "success"
         assert bigquery("SELECT COUNT(*), COUNT(DISTINCT event_id) FROM retail.sales WHERE sale_date = '2026-11-27'") == [
             [str(lines), str(lines)]]
