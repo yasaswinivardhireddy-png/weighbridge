@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: weighbridge-gateway
+  threads:
+    virtual:
+      enabled: true
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.cassandra.CassandraAutoConfiguration
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/weighbridge}
+    username: ${DATABASE_USER:weighbridge}
+    password: ${DATABASE_PASSWORD:weighbridge}
+    hikari:
+      maximum-pool-size: 20
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 5000
+        request.timeout.ms: 2000
+        linger.ms: 0
+    consumer:
+      auto-offset-reset: earliest
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,catalog
+
+weighbridge:
+  project: ${GCP_PROJECT:demo}
+  datasets: ${BIGQUERY_DATASETS:retail}
+  restricted-columns:
+    "[retail.sales.loyalty_email]": pii.email
+    "[retail.customers.full_name]": pii.name
+    "[retail.customers.email]": pii.email
+  bigquery:
+    host: ${BIGQUERY_HOST:}
+    dry-run: ${BIGQUERY_DRY_RUN:true}
+  audit:
+    store: ${AUDIT_STORE:cassandra}
+    cassandra:
+      host: ${CASSANDRA_HOST:localhost}

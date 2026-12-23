@@ -1,0 +1,15 @@
+target/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+warehouse/
+metastore_db/
+derby.log
+spark-warehouse/
+.terraform/
+*.tfstate*
+*.tfplan
+results/
+airflow_home/
