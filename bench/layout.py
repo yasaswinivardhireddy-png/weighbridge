@@ -19,9 +19,9 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "pipelines"))
 PACKAGES = "org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.11.0"
 FIRST_DAY, DAYS = dt.date(2025, 1, 1), 730
-# Scaled down with the data: a day gets about nine row groups here, as a day of 10 million rows fills about nine 128 MB
-# blocks in BigQuery. With the default size, a day would be a single row group and sorting could not help.
-ROW_GROUP_BYTES = 192 * 1024
+# Scaled down with the data, so that a day has about five row groups. A day of 10 million rows would fill about nine 128 MB
+# blocks in BigQuery. With the default size, a day would be a single row group here and sorting could not help.
+ROW_GROUP_BYTES = 1024 * 1024
 HOLIDAYS = {dt.date(2025, 7, 4): "Independence Day", dt.date(2025, 11, 27): "Thanksgiving",
             dt.date(2025, 11, 28): "Black Friday", dt.date(2025, 12, 25): "Christmas",
             dt.date(2026, 7, 4): "Independence Day", dt.date(2026, 11, 26): "Thanksgiving",
