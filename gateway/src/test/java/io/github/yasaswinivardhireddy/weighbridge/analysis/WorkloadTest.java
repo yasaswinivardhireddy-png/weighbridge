@@ -30,8 +30,12 @@ class WorkloadTest {
         long rewritten = 0;
         int improved = 0;
         StringBuilder report = new StringBuilder("| Query | GB as written | GB after rewrite | Partitions read |\n|---|--:|--:|--:|\n");
+        // The Spark benchmark runs these as well, to measure on a real engine what is only estimated here.
+        Path folder = Files.createDirectories(Path.of("target", "rewritten"));
         for (Map.Entry<String, String> query : Workload.queries().entrySet()) {
             QueryAnalysis analysis = analyzer.analyze(query.getValue(), NOW);
+            Files.writeString(folder.resolve(query.getKey() + ".sql"),
+                    analysis.rewrittenSql() == null ? query.getValue() : analysis.rewrittenSql());
             QueryAnalysis.Scan sales = analysis.scans().stream()
                     .filter(scan -> scan.table().equals("retail.sales")).findFirst().orElseThrow();
             written += analysis.estimatedBytes();

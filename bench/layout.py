@@ -1,6 +1,6 @@
-"""Measures what the advised layout saves on Spark: the same rows and the same 20 queries on three layouts.
+"""Measures on Spark what the gateway's advice and rewrites save: the same rows and the same 20 questions, four ways.
 
-    python bench/layout.py --rows 50000000 --advice gateway/target/advice.json
+    python bench/layout.py --rows 50000000 --advice gateway/target/advice.json --rewritten gateway/target/rewritten
 
 The queries in bench/queries are BigQuery SQL. sqlglot translates them to Spark SQL. Needs Linux, for /proc.
 """
@@ -97,6 +97,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rows", type=int, default=50_000_000)
     parser.add_argument("--advice", required=True)
+    parser.add_argument("--rewritten", required=True, help="folder with the queries as the gateway would run them")
     parser.add_argument("--out", default="results/layout.json")
     args = parser.parse_args()
 
@@ -121,24 +122,30 @@ def main() -> None:
 
     layouts = {"unordered": "no partitions, rows in random order", "by_day": "partitioned by sale_date",
                "advised": f"partitioned by {advised['partitionBy']}, sorted by {', '.join(advised['clusterBy'])}"}
-    queries = {file.stem: sqlglot.transpile(file.read_text(encoding="utf-8"), read="bigquery", write="spark")[0]
-               for file in sorted((ROOT / "bench" / "queries").glob("*.sql"))}
+    setups = {**{layout: layout for layout in layouts}, "advised_and_rewritten": "advised"}
+
+    def spark_sql(folder: Path) -> dict[str, str]:
+        return {file.stem: sqlglot.transpile(file.read_text(encoding="utf-8"), read="bigquery", write="spark")[0]
+                for file in sorted(folder.glob("*.sql"))}
+
+    queries, rewritten = spark_sql(ROOT / "bench" / "queries"), spark_sql(Path(args.rewritten))
     report = {"rows": args.rows, "layouts": layouts, "queries": {}, "total": {}}
     for name, sql in queries.items():
         answers = {}
         report["queries"][name] = {}
-        for layout in layouts:
-            size, seconds, answers[layout] = run(spark, re.sub(r"\bretail\.sales\b", f"retail.sales_{layout}", sql))
-            report["queries"][name][layout] = {"mb": round(size / 1e6, 1), "seconds": round(seconds, 2)}
+        for setup, layout in setups.items():
+            text = rewritten[name] if setup == "advised_and_rewritten" else sql
+            size, seconds, answers[setup] = run(spark, re.sub(r"\bretail\.sales\b", f"retail.sales_{layout}", text))
+            report["queries"][name][setup] = {"mb": round(size / 1e6, 1), "seconds": round(seconds, 2)}
         if any(answer != answers["unordered"] for answer in answers.values()):
-            raise SystemExit(f"{name} gives different answers on different layouts")
+            raise SystemExit(f"{name} gives different answers")
         print(name, report["queries"][name], flush=True)
-    for layout in layouts:
+    for setup, layout in setups.items():
         table = spark.sql(f"""
             SELECT SUM(file_size_in_bytes) AS size, COUNT(*) AS files FROM lake.retail.sales_{layout}.files""").first()
-        report["total"][layout] = {
-            "gb_read": round(sum(q[layout]["mb"] for q in report["queries"].values()) / 1000, 2),
-            "seconds": round(sum(q[layout]["seconds"] for q in report["queries"].values()), 1),
+        report["total"][setup] = {
+            "gb_read": round(sum(q[setup]["mb"] for q in report["queries"].values()) / 1000, 2),
+            "seconds": round(sum(q[setup]["seconds"] for q in report["queries"].values()), 1),
             "table_gb": round(table.size / 1e9, 2), "files": table.files}
     spark.stop()
     print(json.dumps(report["total"], indent=2))

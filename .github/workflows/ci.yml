@@ -3,6 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md"]
   pull_request:
   workflow_dispatch:
 
@@ -50,6 +51,7 @@ jobs:
           path: |
             gateway/target/workload.md
             gateway/target/advice.json
+            gateway/target/rewritten
 
   pipelines:
     name: Pipelines (Spark)
@@ -100,7 +102,7 @@ jobs:
       - run: pip install -r pipelines/requirements-dev.txt
       - uses: actions/download-artifact@v8
         with: {name: gateway-reports, path: reports}
-      - run: python bench/layout.py --rows 50000000 --advice reports/advice.json
+      - run: python bench/layout.py --rows 50000000 --advice reports/advice.json --rewritten reports/rewritten
       - run: (echo '```json'; cat results/layout.json; echo; echo '```') >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with: {name: layout-results, path: results/layout.json}
