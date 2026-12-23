@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -60,8 +61,11 @@ def bigquery(sql: str) -> list[list]:
     request = urllib.request.Request(f"{EMULATOR}/bigquery/v2/projects/demo/queries",
                                      json.dumps({"query": sql, "useLegacySql": False}).encode(),
                                      {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        return [[cell["v"] for cell in row["f"]] for row in json.load(response).get("rows", [])]
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return [[cell["v"] for cell in row["f"]] for row in json.load(response).get("rows", [])]
+    except urllib.error.HTTPError as e:
+        raise AssertionError(f"{e.read().decode()}\n{sql[:500]}") from e
 
 
 @pytest.mark.skipif(not EMULATOR or "SPARK_PYTHON" not in os.environ, reason="needs BIGQUERY_HOST and SPARK_PYTHON")

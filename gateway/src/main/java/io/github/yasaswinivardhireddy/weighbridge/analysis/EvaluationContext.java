@@ -1,7 +1,9 @@
 package io.github.yasaswinivardhireddy.weighbridge.analysis;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 import org.apache.calcite.DataContext;
 import org.apache.calcite.adapter.java.JavaTypeFactory;
@@ -10,6 +12,9 @@ import org.apache.calcite.schema.SchemaPlus;
 
 /** What Calcite's compiled expressions need at run time: the current row, the clock and BigQuery's default UTC zone. */
 final class EvaluationContext implements DataContext {
+
+    /** Days that a condition allows, so that each condition is compiled once per query however often it is needed. */
+    final Map<String, DaySet> evaluated = new HashMap<>();
 
     private final JavaTypeFactory types;
     private final Instant now;

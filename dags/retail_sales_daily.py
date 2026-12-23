@@ -1,6 +1,6 @@
 """Every night: publish yesterday's sales in the lake, copy them to BigQuery, and compare the two.
 
-Each task can run again without harm. The Spark job replaces the day behind a branch, the MERGE replaces it in one
+Each task can run again without harm. The Spark job replaces the day behind a branch, the copy replaces it in one
 transaction, and the comparison only reads.
 """
 

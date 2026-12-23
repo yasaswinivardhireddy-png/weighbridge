@@ -88,19 +88,24 @@ final class DayFilter {
         if (leaves.isEmpty()) {
             return window;
         }
+        String key = String.join("|", type.name(), first.toString(), last.toString(), condition.toString(), leaves.toString());
+        return context.evaluated.computeIfAbsent(key, unknown -> evaluate(condition, leaves, field, type, window));
+    }
+
+    private DaySet evaluate(Condition condition, List<RexNode> leaves, int field, ColumnType type, DaySet window) {
         RexExecutable compiled = RexExecutorImpl.getExecutable(rex, leaves, rowType);
         compiled.setDataContext(context);
         BitSet days = new BitSet(window.length());
         try {
             for (int i = 0; i < window.length(); i++) {
-                long day = first.toEpochDay() + i;
+                long day = window.first().toEpochDay() + i;
                 Object[] atStart = run(compiled, field, type == ColumnType.DATE ? (Object) (int) day : day * 86_400_000L);
                 Object[] atEnd = type == ColumnType.DATE ? atStart
                         : run(compiled, field, day * 86_400_000L + LAST_MILLI_OF_DAY);
                 days.set(i, holds(condition, atStart, atEnd));
             }
             Object[] withoutDate = run(compiled, field, null);
-            return new DaySet(first, window.length(), days, holds(condition, withoutDate, withoutDate));
+            return new DaySet(window.first(), window.length(), days, holds(condition, withoutDate, withoutDate));
         } catch (RuntimeException e) {
             return window; // A condition that cannot be evaluated here limits nothing.
         }
